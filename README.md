@@ -14,7 +14,7 @@ Paper: **Soon**
 
 **Background**: Predicting whether compounds cross the blood–brain barrier (BBB) is important for central nervous system drug development, yet the potential of molecular images to encode structural and spatial information remains underexplored. We developed a contrastive geometry image model (CGIM) to learn geometry-aware molecular representations for BBB permeability prediction.
 
-**Results**: CGIM was pretrained on two-dimensional views rendered from augmented three-dimensional structures of 50,000 unlabeled PubChem molecules. The framework combined contrastive learning with scaffold-image reconstruction, pseudo-label classification for structural consistency, and TruncatedSVD component regression, and was then fine-tuned on the MoleculeNet BBBP, LightBBB, and B3DB datasets. Across five runs under scaffold-split evaluation, CGIM achieved the highest mean area under the receiver operating characteristic curve among the evaluated models on all three datasets: 72.68 ± 1.52%, 75.89 ± 0.52%, and 80.38 ± 0.54%, respectively. Corresponding areas under the precision–recall curve were 74.59 ± 2.48%, 76.21 ± 0.69%, and 89.43 ± 1.19%; these were highest on MoleculeNet BBBP and B3DB. The complete objective performed best in ablation experiments. Gradient-weighted class activation maps primarily highlighted molecule-occupied regions and local substructures associated with predictions, including a hydrogen-bonding vicinal diol in a BBB-impermeable compound, consistent with known determinants of poor permeability.
+**Results**: CGIM was pretrained on two-dimensional views rendered from augmented three-dimensional structures of approximately 50,000 unlabeled PubChem molecules. The framework combined contrastive learning with scaffold-image reconstruction, pseudo-label classification for structural consistency, and TruncatedSVD component regression, and was then fine-tuned on the MoleculeNet BBBP, LightBBB, and B3DB datasets. Across five runs under scaffold-split evaluation, CGIM achieved mean ROC-AUC values of 72.53 ± 1.87%, 74.09 ± 1.90%, and 78.21 ± 1.01% on MoleculeNet BBBP, LightBBB, and B3DB, respectively. Corresponding PR-AUC values were 74.17 ± 2.33%, 86.57 ± 2.05%, and 88.11 ± 1.28%. CGIM achieved the highest mean performance on MoleculeNet BBBP and B3DB for both metrics, while remaining competitive on LightBBB. On the curated LightBBB–B3DB benchmark, CGIM achieved the highest mean ROC-AUC and PR-AUC of 78.93% and 82.27%, respectively. The complete objective performed best in ablation experiments. Gradient-weighted class activation maps primarily highlighted molecule-occupied regions and local substructures associated with predictions, including a hydrogen-bonding vicinal diol in a BBB-impermeable compound, consistent with known determinants of poor permeability.
 
 **Conclusions**: Geometry-derived molecular images, combined with multi-task contrastive pretraining, constitute a complementary and effective representation-learning modality for BBB permeability prediction, offering improved predictive performance and chemically interpretable visual cues that can support hypothesis generation in central nervous system drug discovery.
 
@@ -24,7 +24,7 @@ Paper: **Soon**
 
 ## News!
 
-- **GitHub repository initialized** — The datasets and pretrained checkpoints are currently being uploaded and will be publicly accessible after acceptance of the publication.
+- **GitHub repository initialized** — The datasets, exact benchmark splits, and pretrained checkpoints will be publicly accessible after publication.
 
 ## Environment setup
 
@@ -71,22 +71,23 @@ If CUDA is expected but reported as unavailable, install a PyTorch build compati
 
 ### Processed datasets
 
-🔥 The processed datasets can be downloaded from the following table.
+🔥 The processed datasets and exact benchmark splits will be made publicly available after publication.
 
 | Name | Download link | Description |
 | --- | --- | --- |
 | PubChem 50K | **Soon** | Pretraining CSV and rendered molecular images. Extract the files into `data/`. |
-| MoleculeNet BBBP | **[Zenodo](https://zenodo.org/records/22785265)** | Processed BBBP data and split information. Extract the files into `data/`. |
-| LightBBB | **[Zenodo](https://zenodo.org/records/22785602)** | Processed LightBBB data and split information. Extract the files into `data/`. |
-| B3DB | **[Zenodo](https://zenodo.org/records/22785971)** | Processed B3DB data and split information. Extract the files into `data/`. |
+| MoleculeNet BBBP | **Soon** | Processed BBBP data and split information. Extract the files into `data/`. |
+| LightBBB | **Soon** | Processed LightBBB data and split information. Extract the files into `data/`. |
+| B3DB | **Soon** | Processed B3DB data and split information. Extract the files into `data/`. |
+| LightBBB–B3DB (merged) | **Soon** | Merged benchmark data and exact training, validation, and test partitions. |
 
 ### Pretrained checkpoint
 
-🔥 The pretrained CGIM encoder can be downloaded from the following table.
+🔥 The pretrained CGIM encoder will be made publicly available after publication.
 
 | Name | Download link | Description |
 | --- | --- | --- |
-| `best_3bpgim.pth` | **[Zenodo](https://zenodo.org/records/22785141)** | Download the encoder and place it in `checkpoints/`. |
+| `best_3bpgim.pth` | **Soon** | Download the encoder and place it in `checkpoints/`. |
 
 ### Notes
 **Datasets, split indices, and pretrained checkpoints will be publicly accessible after publication of the article.**
