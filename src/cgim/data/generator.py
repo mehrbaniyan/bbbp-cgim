@@ -12,6 +12,8 @@ from rdkit import Chem, RDLogger
 from rdkit.Chem import AllChem
 from rdkit.Chem.Scaffolds.MurckoScaffold import MurckoScaffoldSmiles
 
+from cgim.data.scaffold_targets import scaffold_target_status
+
 RDLogger.DisableLog('rdApp.*')
 
 
@@ -48,23 +50,32 @@ class DatasetGenerator:
     def generate_dataset(self):
         """Generate molecule images and update CSV with paths."""
         image_paths = []
+        render_statuses, render_errors = [], []
         for idx, row in self.df.iterrows():
             smiles = row[self.smile_column]
             mol_dir = os.path.join(self.base_dir, f'molecule_{idx}')
             os.makedirs(mol_dir, exist_ok=True)
 
-            if self._is_molecule_processed(mol_dir):
+            if self._is_molecule_processed(mol_dir, smiles):
                 image_paths.append(self._stored_path(mol_dir))
+                render_statuses.append(scaffold_target_status(smiles, mol_dir)[0])
+                render_errors.append("")
                 continue
 
             try:
                 self._process_molecule(smiles, mol_dir, idx)
                 image_paths.append(self._stored_path(mol_dir))
+                render_statuses.append(scaffold_target_status(smiles, mol_dir)[0])
+                render_errors.append("")
             except Exception as e:
                 print(f"Error processing molecule {idx}: {str(e)}")
                 image_paths.append(None)
+                render_statuses.append("failed")
+                render_errors.append(str(e))
 
         self.df['image_path'] = image_paths
+        self.df['render_status'] = render_statuses
+        self.df['render_error'] = render_errors
         Path(self.output_csv).parent.mkdir(parents=True, exist_ok=True)
         self.df.to_csv(self.output_csv, index=False)
         return self.df
@@ -78,12 +89,14 @@ class DatasetGenerator:
         except ValueError:
             return str(path)
 
-    def _is_molecule_processed(self, mol_dir: str) -> bool:
+    def _is_molecule_processed(self, mol_dir: str, smiles: str) -> bool:
         """Check completion against the configured number of molecular views."""
         if not os.path.exists(mol_dir):
             return False
         png_files = [f for f in os.listdir(mol_dir) if f.endswith('.png')]
-        return 'scaffold.png' in png_files and len(png_files) >= self.num_views + 1
+        status, _ = scaffold_target_status(smiles, mol_dir)
+        return (status in ("empty_scaffold", "rendered_scaffold")
+                and 'scaffold.png' in png_files and len(png_files) >= self.num_views + 1)
 
     def _process_molecule(self, smiles: str, mol_dir: str, idx: int):
         print(f"-> Processing molecule {idx}")
@@ -91,22 +104,19 @@ class DatasetGenerator:
         if mol is None:
             raise ValueError("Invalid SMILES")
 
-        try:
-            original_mol = Chem.MolFromSmiles(smiles)
-            if original_mol and original_mol.GetNumAtoms() > 0:
-                scaffold_smiles = MurckoScaffoldSmiles(smiles=smiles, includeChirality=False)
-                scaffold_mol = Chem.MolFromSmiles(scaffold_smiles)
-                if scaffold_mol and scaffold_mol.GetNumAtoms() > 0:
-                    if AllChem.EmbedMolecule(scaffold_mol, randomSeed=42) == 0:
-                        AllChem.UFFOptimizeMolecule(scaffold_mol)
-                        self._render_single_view(
-                            scaffold_mol,
-                            (0, 0, 0),
-                            os.path.join(mol_dir, 'scaffold.png'),
-                            None
-                        )
-        except Exception as e:
-            print(f"Scaffold error for {idx}: {str(e)}")
+        scaffold_smiles = MurckoScaffoldSmiles(mol=mol, includeChirality=False)
+        scaffold_path = os.path.join(mol_dir, 'scaffold.png')
+        if not scaffold_smiles:
+            Image.new('RGB', self.image_size, (0, 0, 0)).save(scaffold_path)
+        else:
+            scaffold_mol = Chem.MolFromSmiles(scaffold_smiles)
+            if scaffold_mol is None or AllChem.EmbedMolecule(scaffold_mol, randomSeed=42) != 0:
+                raise ValueError("Nonempty scaffold embedding failed")
+            AllChem.UFFOptimizeMolecule(scaffold_mol)
+            self._render_single_view(scaffold_mol, (0, 0, 0), scaffold_path)
+            status, reason = scaffold_target_status(smiles, mol_dir)
+            if status != "rendered_scaffold":
+                raise ValueError(f"{status}: {reason}")
 
         mol = Chem.AddHs(mol)
         if AllChem.EmbedMolecule(mol, randomSeed=42) != 0:
@@ -114,6 +124,8 @@ class DatasetGenerator:
         AllChem.UFFOptimizeMolecule(mol)
 
         conf_ids = AllChem.EmbedMultipleConfs(mol, numConfs=self.n_conformers, randomSeed=42)
+        if len(conf_ids) == 0:
+            raise ValueError("No molecular conformers could be embedded")
         for conf_id in conf_ids:
             AllChem.UFFOptimizeMolecule(mol, confId=conf_id)
 
@@ -124,21 +136,22 @@ class DatasetGenerator:
 
             aug_mol = Chem.Mol(mol)
             aug_mol = Chem.AddHs(aug_mol)
+            selected_conf_id = aug_mol.GetConformer().GetId()
 
             if img_idx == 0:
                 masked_indices = None
                 rotation = (0, 0, 0)
             else:
                 if len(conf_ids) > 0 and random.random() < 0.5:
-                    conf_id = random.choice(list(conf_ids))
-                    aug_mol.GetConformer(conf_id)
+                    selected_conf_id = random.choice(list(conf_ids))
 
                 masked_indices = self._get_masked_indices(aug_mol, 0.0, 0.15)
                 rotation = (random.uniform(-15, 15),
                             random.uniform(-15, 15),
                             random.uniform(-15, 15))
 
-            self._render_single_view(aug_mol, rotation, output_path, masked_indices)
+            self._render_single_view(aug_mol, rotation, output_path, masked_indices,
+                                     conf_id=selected_conf_id)
 
     def _get_masked_indices(self, mol, min_fraction=0, max_fraction=0.25):
         valid_indices = [atom.GetIdx() for atom in mol.GetAtoms()
@@ -158,11 +171,11 @@ class DatasetGenerator:
             new_pos = (pos.x + noise[0], pos.y + noise[1], pos.z + noise[2])
             conf.SetAtomPosition(idx, new_pos)
 
-    def _render_single_view(self, mol, rotation, output_path, masked_indices=None):
+    def _render_single_view(self, mol, rotation, output_path, masked_indices=None, conf_id=-1):
         cmd = self._start_pymol()
         sdf_path = Path("temp_mol.sdf")
         try:
-            Chem.MolToMolFile(mol, str(sdf_path))
+            Chem.MolToMolFile(mol, str(sdf_path), confId=conf_id)
             cmd.reinitialize()
             cmd.load(str(sdf_path), "molecule")
             cmd.set("stick_ball", "off")
@@ -200,7 +213,7 @@ class DatasetGenerator:
                 img = img.resize(self.image_size)
                 img.save(output_path)
             else:
-                Image.new('RGB', self.image_size, (0, 0, 0)).save(output_path)
+                raise RuntimeError(f"PyMOL did not produce {output_path}")
         finally:
             sdf_path.unlink(missing_ok=True)
 

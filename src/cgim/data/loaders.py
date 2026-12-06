@@ -16,7 +16,7 @@ from cgim.data.datasets import (
 from cgim.data.preparation import prepare_downstream_frame, prepare_pretrain_frame
 from cgim.data.splitters import make_splitter
 from cgim.data.curation import curate, image_ready, load_exact_splits, scaffold, verify_splits
-from cgim.data.preparation import _resolve_image_paths
+from cgim.data.preparation import PROJECT_ROOT, _resolve_image_paths
 
 
 def _split_frame(df, config, smiles_column):
@@ -144,6 +144,8 @@ def build_pretrain_loaders(dataset_config, experiment_config, *, processed_csv=N
         components=regression.get("components", 64),
         n_iter=regression.get("n_iter", 10),
         svd_seed=regression.get("random_state", 0),
+        audit_dir=dataset_config.get("pretrain_curation_output",
+            PROJECT_ROOT / "outputs" / dataset_config.get("name", "pubchem50k") / "pretrain_curation"),
     )
     train_df, valid_df, _ = _split_frame(
         df, experiment_config, dataset_config["smiles_column"]

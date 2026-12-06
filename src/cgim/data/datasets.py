@@ -16,6 +16,8 @@ from sklearn.preprocessing import StandardScaler
 from torch.utils.data import Dataset
 from torchvision import transforms
 
+from cgim.data.scaffold_targets import load_scaffold_target
+
 
 def default_transform(image_size: Tuple[int, int] = (224, 224)):
     return transforms.Compose([
@@ -105,33 +107,21 @@ class Molecule3DDatasetUSPre(Dataset):
         row = self.df.iloc[idx]
         mol_dir = row['image_path']
 
+        # Empty cores deliberately get black targets; unavailable nonempty targets
+        # must never silently become black reconstruction examples.
+        scaffold_img_tensor = self.transform(load_scaffold_target(
+            row[self.smiles_column], mol_dir, self.image_size))
         if pd.notna(mol_dir) and isinstance(mol_dir, str) and os.path.isdir(mol_dir):
-            scaffold_path = os.path.join(mol_dir, 'scaffold.png')
-            if os.path.exists(scaffold_path):
-                scaffold_img = Image.open(scaffold_path).convert('RGB')
-                scaffold_img_tensor = self.transform(scaffold_img)
-            else:
-                scaffold_img_tensor = self.transform(Image.new('RGB', self.image_size, (0, 0, 0)))
             image_paths = [
                 os.path.join(mol_dir, f)
                 for f in os.listdir(mol_dir)
                 if f.endswith('.png') and f != 'scaffold.png'
             ]
         else:
-            dummy = Image.new('RGB', self.image_size, (0, 0, 0))
-            tensor1 = tensor2 = scaffold_img_tensor = self.transform(dummy)
-            label1 = self.labels1[idx]
-            label2 = self.labels2[idx]
-            scaffold_pca_vec = torch.zeros(self.scaffold_svd_dim, dtype=torch.float32)
-            return tensor1, tensor2, label1, label2, scaffold_img_tensor, scaffold_pca_vec
+            raise ValueError(f"Molecular image directory is unavailable: {mol_dir}")
 
         if len(image_paths) == 0:
-            dummy = Image.new('RGB', self.image_size, (0, 0, 0))
-            tensor1 = tensor2 = scaffold_img_tensor = self.transform(dummy)
-            label1 = self.labels1[idx]
-            label2 = self.labels2[idx]
-            scaffold_pca_vec = torch.zeros(self.scaffold_svd_dim, dtype=torch.float32)
-            return tensor1, tensor2, label1, label2, scaffold_img_tensor, scaffold_pca_vec
+            raise ValueError(f"No molecular views available: {mol_dir}")
 
         if self.is_validation:
             img1 = img2 = Image.open(image_paths[0]).convert('RGB')

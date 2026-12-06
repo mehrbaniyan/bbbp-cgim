@@ -10,6 +10,8 @@ from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA, TruncatedSVD
 from sklearn.preprocessing import StandardScaler
 
+from cgim.data.scaffold_targets import scaffold_target_status
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
@@ -124,6 +126,7 @@ def prepare_pretrain_frame(
     components=64,
     n_iter=10,
     svd_seed=0,
+    audit_dir=None,
 ):
     """Run pretraining sampling, clustering, and SVD preparation."""
     df = pd.read_csv(csv_path)
@@ -132,6 +135,24 @@ def prepare_pretrain_frame(
         if sample_size > len(df):
             raise ValueError(f"sample_size={sample_size} exceeds the {len(df)} available rows")
         df = df.sample(n=sample_size, random_state=sample_seed)
+
+    # Validate selected targets before fitting pseudo-labels/SVD or making splits.
+    audit = df.copy()
+    statuses = [scaffold_target_status(row[smiles_column], row["image_path"])
+                for _, row in audit.iterrows()]
+    audit["scaffold_target_status"] = [s for s, _ in statuses]
+    audit["scaffold_target_reason"] = [reason for _, reason in statuses]
+    audit["retained"] = audit.scaffold_target_status.isin(("empty_scaffold", "rendered_scaffold"))
+    df = audit.loc[audit.retained].copy()
+    if audit_dir is not None:
+        output = Path(audit_dir)
+        output.mkdir(parents=True, exist_ok=True)
+        audit.to_csv(output / "scaffold_target_audit.csv", index=False)
+        df.to_csv(output / "retained.csv", index=False)
+    print(f"Pretraining scaffold targets: {len(df)}/{len(audit)} selected molecules retained; "
+          f"{len(audit)-len(df)} excluded. {audit.scaffold_target_status.value_counts().to_dict()}")
+    if df.empty:
+        raise ValueError("No eligible pretraining scaffold targets")
 
     df['maccs'] = df[smiles_column].apply(compute_maccs)
     df = df[df['maccs'].notnull()].reset_index(drop=True)
