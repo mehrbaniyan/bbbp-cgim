@@ -54,3 +54,14 @@ datasets:
     split_seed: null
     batch_size: 64
 
+  merged:
+    stage: downstream
+    processed_csv: data/processed/merged_processed.csv
+    dataset_name: merged
+    smiles_column: SMILES_standardized
+    label_column: label
+    fingerprint: maccs_pca
+    feature_dim: 16
+    split: scaffold
+    batch_size: 64
+

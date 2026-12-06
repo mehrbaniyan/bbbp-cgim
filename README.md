@@ -207,6 +207,12 @@ python src/evaluate.py
 
 The evaluation reports ROC-AUC, PR-AUC, precision, recall, F1 score, accuracy, and Cohen's kappa for the training, validation, and test splits. With `CHECKPOINT_PATH = None`, the best checkpoint specified by the selected fine-tuning config is used.
 
+Downstream loading standardizes parent fragments, functional groups, charges and tautomers with applicable stereochemistry retained. Full InChIKeys define duplicate groups, and entire within-source conflicting-label groups are removed before scaffold splitting. Inorganic parents remain eligible. The actual modeled splits and curation audit are saved under `outputs/<dataset>/curation`.
+
+Use `python src/finetune.py --dataset merged --splits-dir path/to/splits --processed-csv path/to/image_manifest.csv` for exact supplied partitions. The split directory contains `train.csv`, `validation.csv` (or `val.csv`), and `test.csv`, with `InChIKey,SMILES_standardized,label`. The image manifest joins on unique InChIKeys and supplies `image_path` and `image_smiles` identifying the rendered structure. Readable nonblack views with matching structures are required. The same option supports `bbbp`, `lightbbb`, and `b3db`. Feature PCA is fitted on training compounds.
+
+Use `python src/curate.py --input raw.csv --source LightBBB --smiles-column smiles --label-column BBclass --output outputs/curated` to curate a source. Repeat the four source options to construct a merged dataset. Sources are curated independently, then shared identities with cross-source conflicting labels are excluded.
+
 ## Grad-CAM
 
 `src/gradcam.py` applies the binary-logit Grad-CAM procedure to an individual molecular image. Select the image and fine-tuned checkpoint either in the settings block or with arguments:

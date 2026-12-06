@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
+import json
+import pandas as pd
+from rdkit import rdBase
 from torch.utils.data import DataLoader
 
 from cgim.data.datasets import (
@@ -11,6 +15,8 @@ from cgim.data.datasets import (
 )
 from cgim.data.preparation import prepare_downstream_frame, prepare_pretrain_frame
 from cgim.data.splitters import make_splitter
+from cgim.data.curation import curate, image_ready, load_exact_splits, scaffold, verify_splits
+from cgim.data.preparation import _resolve_image_paths
 
 
 def _split_frame(df, config, smiles_column):
@@ -44,14 +50,59 @@ def _split_frame(df, config, smiles_column):
 def build_finetune_loaders(dataset_config, *, processed_csv=None):
     csv_path = processed_csv or dataset_config["processed_csv"]
     smiles_column = dataset_config["smiles_column"]
+    label_column = dataset_config["label_column"]
+    supplied = dataset_config.get("splits_dir")
+    frame = pd.read_csv(csv_path, keep_default_na=False)
+    if "image_path" not in frame and "render_folder" in frame:
+        frame["image_path"] = frame["render_folder"]
+    frame = _resolve_image_paths(frame, csv_path)
+    if supplied:
+        frame = load_exact_splits(supplied, frame)
+        audit = pd.DataFrame()
+    else:
+        frame, audit = curate(frame, smiles_column, label_column, dataset_config.get("name", "dataset"))
+        frame["scaffold"] = frame.SMILES_standardized.map(scaffold)
+        failed = frame.loc[frame.scaffold.isna()].copy()
+        failed["status"] = "scaffold_failed"
+        audit = pd.concat([audit, failed], ignore_index=True)
+        frame = frame.loc[frame.scaffold.notna()].copy()
+        frame[smiles_column] = frame.SMILES_standardized
+        parts = _split_frame(frame, dataset_config, smiles_column)
+        frame = pd.concat([part.assign(split=split) for part, split in zip(parts, ("train", "val", "test"))],
+                          ignore_index=True)
+        eligible = frame.apply(image_ready, axis=1)
+        excluded = frame.loc[~eligible].copy()
+        excluded["status"] = "unverified_image"
+        audit = pd.concat([audit, excluded], ignore_index=True)
+        frame = frame.loc[eligible].copy()
+    frame[smiles_column] = frame.SMILES_standardized
+    frame[label_column] = frame["label"]
+    frame["scaffold"] = frame.SMILES_standardized.map(scaffold)
+    verify_splits(frame)
+    if dataset_config.get("curation_output"):
+        output = Path(dataset_config["curation_output"])
+        output.mkdir(parents=True, exist_ok=True)
+        audit.to_csv(output / "curation_audit.csv", index=False)
+        (output / "preprocessing.json").write_text(json.dumps({
+            "rdkit": rdBase.rdkitVersion, "identity": "full standardized InChIKey",
+            "conflicts": "exclude whole within-source group", "inorganic_parents": "eligible",
+            "scaffold": "nonchiral Bemis-Murcko; empty cores share one group",
+            "image_filter_stage": "after split", "exact_splits": bool(supplied),
+            "split_counts": frame.split.value_counts().to_dict(),
+            "connectivity_cross_split_groups": int(frame.assign(
+                connectivity=frame.InChIKey.str[:14]).groupby("connectivity").split.nunique().gt(1).sum())
+        }, indent=2) + "\n", encoding="utf-8")
+        for split, filename in (("train", "train.csv"), ("val", "validation.csv"), ("test", "test.csv")):
+            frame.loc[frame.split.eq(split)].to_csv(output / filename, index=False)
     df, pca = prepare_downstream_frame(
         csv_path,
         smiles_column=smiles_column,
         fingerprint=dataset_config["fingerprint"],
         feature_dim=dataset_config.get("feature_dim", 16),
-        drop_duplicate_smiles=dataset_config.get("drop_duplicate_smiles", False),
+        frame=frame,
     )
-    train_df, valid_df, test_df = _split_frame(df, dataset_config, smiles_column)
+    train_df, valid_df, test_df = (
+        df.loc[df.split.eq(split)].reset_index(drop=True) for split in ("train", "val", "test"))
     transform = default_transform(tuple(dataset_config.get("image_size", (224, 224))))
 
     common = dict(

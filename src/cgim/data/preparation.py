@@ -84,9 +84,10 @@ def prepare_downstream_frame(
     fingerprint,
     feature_dim=16,
     drop_duplicate_smiles=False,
+    frame=None,
 ):
     """Run the repeated downstream CSV/MACCS/PCA blocks once."""
-    df = pd.read_csv(csv_path)
+    df = pd.read_csv(csv_path) if frame is None else frame.copy()
     df = _resolve_image_paths(df, csv_path)
     if drop_duplicate_smiles:
         df = df.drop_duplicates(subset=[smiles_column])
@@ -102,7 +103,11 @@ def prepare_downstream_frame(
         raise ValueError("fingerprint must be 'maccs_pca' or 'full_ecfp_pca'")
 
     pca = PCA(n_components=feature_dim)
-    vectors = pca.fit_transform(raw).astype(np.float32)
+    if "split" in df:
+        pca.fit(raw[df["split"].eq("train").to_numpy()])
+        vectors = pca.transform(raw).astype(np.float32)
+    else:
+        vectors = pca.fit_transform(raw).astype(np.float32)
     df['scaffold_pca'] = list(vectors)
     return df, pca
 

@@ -176,7 +176,8 @@ class Molecule3DDatasetUS(Dataset):
             if lbl not in self.df.columns:
                 raise ValueError(f"Label column '{lbl}' not found in DataFrame.")
             unique_vals = sorted([v for v in self.df[lbl].unique() if v != -1])
-            mapping = {v: i for i, v in enumerate(unique_vals)}
+            mapping = {0: 0, 1: 1} if set(unique_vals).issubset({0, 1}) else {
+                v: i for i, v in enumerate(unique_vals)}
             self._label_mappings[lbl] = mapping
             mapped = [mapping[x] if x in mapping else -1 for x in self.df[lbl]]
             tensor_lbls = torch.tensor(mapped, dtype=torch.long)

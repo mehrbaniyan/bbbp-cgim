@@ -28,6 +28,7 @@ FINETUNE_CONFIGS = {
     "bbbp": "configs/finetune_bbbp.yaml",
     "lightbbb": "configs/finetune_lightbbb.yaml",
     "b3db": "configs/finetune_b3db.yaml",
+    "merged": "configs/finetune_merged.yaml",
 }
 PROCESSED_CSV = None
 PRETRAINED_ENCODER_PATH = None
@@ -55,6 +56,8 @@ def run_finetuning(
     seed=None,
     best_model_path=None,
     last_checkpoint_path=None,
+    splits_dir=None,
+    curation_output=None,
 ):
     if dataset_name not in FINETUNE_CONFIGS and config_path is None:
         raise ValueError(f"DATASET must be one of {list(FINETUNE_CONFIGS)}")
@@ -67,6 +70,10 @@ def run_finetuning(
         dataset["batch_size"] = batch_size
     if num_workers is not None:
         dataset["num_workers"] = num_workers
+    if splits_dir:
+        dataset["splits_dir"] = resolve_project_path(splits_dir)
+    dataset["curation_output"] = resolve_project_path(
+        curation_output or f"outputs/{dataset_name}/curation")
 
     my_seed = seed if seed is not None else experiment.get("seed", 43)
     set_seed(my_seed)
@@ -143,6 +150,8 @@ def parse_args():
     parser.add_argument("--patience", type=int, help="early-stopping patience")
     parser.add_argument("--gradient-clip", type=float)
     parser.add_argument("--seed", type=int, help="random seed")
+    parser.add_argument("--splits-dir", help="directory with exact train, validation (or val), and test CSVs")
+    parser.add_argument("--curation-output", help="directory for curation audit and actual modeling split CSVs")
     return parser.parse_args()
 
 
@@ -167,4 +176,6 @@ if __name__ == "__main__":
         seed=args.seed,
         best_model_path=args.best_model_path,
         last_checkpoint_path=args.last_checkpoint_path,
+        splits_dir=args.splits_dir,
+        curation_output=args.curation_output,
     )
